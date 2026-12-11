@@ -226,11 +226,16 @@ class GitHubAPIClient:
             f"{owner}/{repository}/issues"
         )
 
+        # Newest first. GitHub pages by position, so an issue updated
+        # during the run moves to the front of the list. In descending
+        # order that shifts the unread pages down, which can repeat a
+        # record; in ascending order it shifts them up, which can skip
+        # one below the new watermark.
         params = {
             "state": state,
             "per_page": per_page,
             "sort": "updated",
-            "direction": "asc",
+            "direction": "desc",
         }
 
         if since:

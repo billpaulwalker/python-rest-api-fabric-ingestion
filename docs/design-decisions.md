@@ -20,24 +20,38 @@ separately per runtime.
 
 ## 2. Bronze is one immutable raw JSON file per run
 
-**Decision:** Each extraction lands the complete API response as
-`github_issues_<run_id>.json`, unmodified. Bronze files are never edited
-or deleted by the pipeline.
+**Decision:** Each extraction lands the records of its window as one
+JSON array in `github_issues_<run_id>.json`. Every record the API returned
+is kept as received, pull requests included, except records updated after
+the run started, which belong to the next run. The records are
+re-serialized, not byte copies of the responses, and response headers and
+page boundaries are not kept. Bronze files are never edited or deleted by
+the pipeline.
 
 **Why:**
 
 - Raw data stays available for audit and reprocessing.
 - Naming the file by run ID ties it to the run history.
 
-**Trade-off:** Bronze grows with every run, including overlap and
-pull-request records. Retention is a separate operational concern.
+**Trade-off:**
+
+- Bronze grows with every run, including overlap and pull-request
+  records. Retention is a separate operational concern.
+- A response cannot be replayed exactly as GitHub sent it; Bronze is the
+  window's records, not an HTTP archive.
 
 ## 3. Incremental extraction by `updated_at` watermark with overlap
 
 **Decision:** Each run requests issues with `since = watermark − 5
-minutes`, sorted by `updated` ascending. The first run looks back 7 days.
+minutes`, sorted by `updated` newest first. The first run looks back 7
+days.
 
 - Records updated after the run started are left for the next run.
+- GitHub pages by position. An issue updated during the run moves to the
+  front of the list, so in newest-first order the unread pages shift
+  down and a record can be fetched twice. In oldest-first order they
+  would shift up and a record could be skipped, below the new watermark
+  and outside the overlap, until its next update.
 - Pagination that would exceed `max_pages` fails the run instead of
   returning a partial window.
 
@@ -48,10 +62,13 @@ minutes`, sorted by `updated` ascending. The first run looks back 7 days.
 - Failing rather than truncating guarantees that a Bronze file always
   covers its whole window, which is what makes advancing the watermark
   safe.
+- Newest-first order turns concurrent updates into duplicates, which the
+  Silver MERGE absorbs, instead of gaps, which nothing would detect.
 
 **Trade-off:**
 
-- Every run re-fetches a few overlapping records.
+- Every run re-fetches a few overlapping records, and a busy repository
+  can produce a few duplicates within a run.
 - Changes older than the overlap need a manual checkpoint rewind (see the
   runbook).
 

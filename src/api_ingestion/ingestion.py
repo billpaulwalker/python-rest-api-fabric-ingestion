@@ -132,8 +132,9 @@ def run_ingestion(config: dict, token: str) -> Path:
                 if updated_at <= run_started:
                     all_records.append(record)
 
-        # Preserve all returned issue-like source records.
-        # Phase 3 will exclude pull requests from Silver.
+        # Bronze keeps every record of the window, pull requests
+        # included (Silver excludes them). Records updated after the
+        # run started were dropped above and come in the next run.
         output_file = bronze_directory / (
             f"github_issues_{run_id}.json"
         )
